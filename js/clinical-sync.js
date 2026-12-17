@@ -204,6 +204,8 @@ window.ORTHO_CLINICAL_SYNC = (function () {
         clauses.push(`${pmidMatch[1]}[uid]`);
       } else if (doiMatch) {
         clauses.push(`"${doiMatch[0]}"[lid]`);
+      } else if (filters.smartMode !== false && filters.smartPubMedClause) {
+        clauses.push(`(${filters.smartPubMedClause})`);
       } else {
         const safeQ = sanitizeSearchTerm(q);
         if (safeQ) {
@@ -311,6 +313,8 @@ window.ORTHO_CLINICAL_SYNC = (function () {
       mechanics: filters.mechanics || "all",
       evidence: filters.evidence || "all",
       searchQuery: (filters.searchQuery || "").trim().toLowerCase(),
+      smartMode: filters.smartMode !== false,
+      smartClause: (filters.smartPubMedClause || "").trim(),
       yearWindow: yearWindow || "all",
       pubmedSort,
       retstart,
@@ -340,22 +344,48 @@ window.ORTHO_CLINICAL_SYNC = (function () {
       return cached.data;
     }
 
-    const term = buildPubMedQuery(filters);
+    let term = buildPubMedQuery(filters);
     const dateParam = YEAR_WINDOWS[yearWindow] || "";
     const sortParam = getPubMedSortParam(sortBy);
 
-    const searchUrl = `${ES_BASE}/esearch.fcgi?db=pubmed&retmode=json&retstart=${retstart}&retmax=${retmax}${sortParam}${dateParam}&term=${encodeURIComponent(
-      term
-    )}`;
+    const runEsearch = async (queryTerm) => {
+      const searchUrl = `${ES_BASE}/esearch.fcgi?db=pubmed&retmode=json&retstart=${retstart}&retmax=${retmax}${sortParam}${dateParam}&term=${encodeURIComponent(
+        queryTerm
+      )}`;
+      const res = await pacedFetch(searchUrl, { priority: "high", signal });
+      if (!res.ok) {
+        throw new Error(`PubMed search returned HTTP ${res.status}`);
+      }
+      const json = await res.json();
+      const esr = json?.esearchresult || {};
+      return {
+        totalCount: parseInt(esr.count || "0", 10) || 0,
+        pmids: Array.isArray(esr.idlist) ? esr.idlist : []
+      };
+    };
 
-    const searchRes = await pacedFetch(searchUrl, { priority: "high", signal });
-    if (!searchRes.ok) {
-      throw new Error(`PubMed search returned HTTP ${searchRes.status}`);
+    let { totalCount, pmids } = await runEsearch(term);
+    let usedBroadFallback = false;
+
+    // Self-healing fallback: if a strict multi-concept smart Boolean returns 0 hits, broaden cleanly
+    if (
+      totalCount === 0 &&
+      retstart === 0 &&
+      filters.smartMode !== false &&
+      filters.fallbackPubMedClause &&
+      filters.fallbackPubMedClause !== filters.smartPubMedClause
+    ) {
+      const fallbackTerm = buildPubMedQuery({
+        ...filters,
+        smartPubMedClause: filters.fallbackPubMedClause
+      });
+      const broadened = await runEsearch(fallbackTerm);
+      if (broadened.totalCount > 0) {
+        totalCount = broadened.totalCount;
+        pmids = broadened.pmids;
+        usedBroadFallback = true;
+      }
     }
-    const searchJson = await searchRes.json();
-    const esr = searchJson?.esearchresult || {};
-    const totalCount = parseInt(esr.count || "0", 10) || 0;
-    const pmids = Array.isArray(esr.idlist) ? esr.idlist : [];
 
     let articles = [];
     if (pmids.length > 0) {
@@ -393,6 +423,7 @@ window.ORTHO_CLINICAL_SYNC = (function () {
       nextRetstart,
       hasMore,
       hitPubMedOffsetCap,
+      usedBroadFallback,
       articles,
       queryKey
     };

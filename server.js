@@ -25,8 +25,34 @@ const MIME_TYPES = {
   ".ico": "image/x-icon"
 };
 
+const smartSearchHandler = require("./api/smart-search");
+
+function attachResponseHelpers(res) {
+  res.status = (code) => {
+    res.statusCode = code;
+    return res;
+  };
+  res.json = (payload) => {
+    if (!res.headersSent) {
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+    }
+    res.end(JSON.stringify(payload));
+    return res;
+  };
+  return res;
+}
+
 const server = http.createServer((req, res) => {
   const safeUrl = decodeURIComponent((req.url || "/").split("?")[0]);
+  if (safeUrl === "/api/smart-search") {
+    Promise.resolve(smartSearchHandler(req, attachResponseHelpers(res))).catch((err) => {
+      if (!res.headersSent) {
+        attachResponseHelpers(res).status(500).json({ error: { message: err?.message || "Server error" } });
+      }
+    });
+    return;
+  }
   const relPath = safeUrl === "/" ? "index.html" : safeUrl.replace(/^\/+/, "");
   const filePath = path.join(ROOT, relPath);
 

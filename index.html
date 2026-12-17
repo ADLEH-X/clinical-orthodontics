@@ -214,6 +214,59 @@
 
       <!-- Multi-Facet Case Filter & Search Panel -->
       <section class="controls-panel" aria-label="Case profile filters and search">
+        <div class="smart-search-shell" id="smartSearchShell">
+          <div class="search-box">
+            <svg class="search-lens-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"/>
+              <path d="m21 21-4.3-4.3"/>
+            </svg>
+            <input
+              type="search"
+              id="searchInput"
+              class="search-input"
+              placeholder="Describe a clinical case, appliance, symptom, or PMID…  ( / )"
+              aria-label="Smart clinical orthodontics search"
+              aria-autocomplete="list"
+              aria-controls="searchSuggestDropdown"
+              aria-expanded="false"
+              autocomplete="off"
+            />
+            <div class="search-box-tools">
+              <button type="button" class="search-clear-btn" id="btnClearSearch" aria-label="Clear search" title="Clear search">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                  <path d="M18 6 6 18M6 6l12 12"/>
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="smart-mode-pill active"
+                id="btnToggleSmartMode"
+                aria-pressed="true"
+                title="Smart Clinical Search translates everyday phrases into orthodontic concepts & PubMed queries. Click to switch between Smart and Exact match."
+              >
+                <svg class="smart-gemini-glyph" width="13" height="13" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 24A14.3 14.3 0 0 0 0 12 14.3 14.3 0 0 0 12 0a14.3 14.3 0 0 0 12 12 14.3 14.3 0 0 0-12 12" fill="currentColor"/>
+                </svg>
+                <span id="smartModeLabel">Smart AI</span>
+              </button>
+              <button
+                type="button"
+                class="ai-key-btn"
+                id="btnOpenAiSearchConfig"
+                title="Configure Gemini AI Search key or check AI connection"
+                aria-label="Gemini AI Search settings"
+              >
+                <span class="ai-status-dot" id="aiStatusDot" aria-hidden="true"></span>
+                <span id="aiConfigBtnLabel">AI Key</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="search-suggest-dropdown" id="searchSuggestDropdown" role="listbox" aria-label="Clinical search suggestions" hidden></div>
+        </div>
+
+        <div class="smart-search-banner" id="smartSearchBanner" hidden aria-live="polite"></div>
+
         <div class="controls-top-row">
           <div class="view-tabs" role="tablist" aria-label="Library views">
             <button type="button" class="view-tab active" data-tab="all" role="tab" aria-selected="true">
@@ -231,25 +284,6 @@
             <button type="button" class="view-tab" data-tab="notes" role="tab" aria-selected="false">
               <span>My Notes</span>
               <span class="tab-count" id="tabCountNotes">0</span>
-            </button>
-          </div>
-
-          <div class="search-box">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="8"/>
-              <path d="m21 21-4.3-4.3"/>
-            </svg>
-            <input
-              type="search"
-              id="searchInput"
-              class="search-input"
-              placeholder="Search all PubMed orthodontics worldwide — topic, appliance, author, PMID… ( / )"
-              aria-label="Search clinical orthodontic cases and articles"
-            />
-            <button type="button" class="search-clear-btn" id="btnClearSearch" aria-label="Clear search">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-                <path d="M18 6 6 18M6 6l12 12"/>
-              </svg>
             </button>
           </div>
         </div>
@@ -693,6 +727,51 @@
     </div>
   </div>
 
+  <!-- ========================================================================
+       Modal 4: Gemini AI Clinical Search Configuration
+       ======================================================================== -->
+  <div class="modal-backdrop" id="aiSearchModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="aiModalTitle">Gemini AI Clinical Search</h2>
+        <button type="button" class="modal-close-btn" id="btnCloseAiSearchModal" aria-label="Close AI search settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sync-status-panel" id="aiModalStatusBox">
+        Checking Gemini AI search status…
+      </div>
+
+      <p class="rail-help-note" style="margin-bottom:0.9rem;">
+        <strong>Smart Clinical Ontology</strong> works automatically—even 100% offline—for 35+ orthodontic conditions, everyday patient wording, typos, and synonyms. Connecting a <strong>Gemini API key</strong> unlocks deep natural-language clinical query interpretation for rare or complex scenarios.
+      </p>
+
+      <form id="aiKeyForm">
+        <div class="form-field">
+          <label class="form-label" for="geminiUserKeyInput">Personal Google Gemini API Key (optional, stored only on this device)</label>
+          <input
+            type="password"
+            id="geminiUserKeyInput"
+            class="text-input"
+            placeholder="AIza… (leave empty if configured on server)"
+            autocomplete="off"
+          />
+          <span class="modal-hint-inline">
+            Never uploaded except directly to Gemini when interpreting your search query.
+          </span>
+        </div>
+
+        <div class="modal-footer-actions">
+          <button type="button" class="btn-secondary" id="btnClearGeminiKey">Remove Local Key</button>
+          <button type="submit" class="btn-primary-action">Save AI Key</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
@@ -703,6 +782,7 @@
   <script src="js/offline-store.js"></script>
   <script src="data/clinical-library.js"></script>
   <script src="js/clinical-sync.js"></script>
+  <script src="js/smart-search.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

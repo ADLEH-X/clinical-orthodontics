@@ -16,6 +16,7 @@
   const SYNTH = window.ORTHO_SYNTHESIZER;
   const STORE = window.ORTHO_OFFLINE_STORE;
   const SYNC = window.ORTHO_CLINICAL_SYNC;
+  const SMART = window.ORTHO_SMART_SEARCH;
 
   const state = {
     seedArticles: [],
@@ -55,6 +56,18 @@
     liveLoading: false,
     liveLoadingMore: false,
     liveError: "",
+
+    // Smart AI & Clinical Semantic Search State
+    smartSearchEnabled: true,
+    smartInterpretation: null,
+    smartSource: "ontology", // "ontology" | "gemini" | "direct-id"
+    smartModel: "",
+    smartFallbackPubMedClause: "",
+    smartAiLoading: false,
+    serverGeminiConfigured: false,
+    suggestOpen: false,
+    suggestItems: [],
+    suggestIndex: -1,
 
     // Topic Builder Modal Temp Color
     draftTopicColor: "emerald",
@@ -318,6 +331,7 @@
       state.scopeMode === "custom-topic" && state.selectedCustomTopicId
         ? state.customTopics.find((t) => t.id === state.selectedCustomTopicId) || null
         : null;
+    const useSmart = Boolean(state.smartSearchEnabled && state.searchQuery.trim() && state.smartInterpretation);
     return {
       scopeMode: state.scopeMode,
       categoryId: state.scopeMode === "category" ? state.selectedCategoryId : "all",
@@ -325,7 +339,10 @@
       stage: state.selectedStage,
       mechanics: state.selectedMechanics,
       evidence: state.selectedEvidence,
-      searchQuery: state.searchQuery
+      searchQuery: state.searchQuery,
+      smartMode: state.smartSearchEnabled,
+      smartPubMedClause: useSmart ? state.smartInterpretation.pubmedBoolean || "" : "",
+      fallbackPubMedClause: useSmart ? state.smartFallbackPubMedClause || "" : ""
     };
   }
 
@@ -340,6 +357,8 @@
       mechanics: filters.mechanics,
       evidence: filters.evidence,
       searchQuery: (filters.searchQuery || "").trim().toLowerCase(),
+      smartMode: filters.smartMode !== false,
+      smartClause: (filters.smartPubMedClause || "").trim(),
       yearWindow: state.yearWindow || "all",
       pubmedSort
     });
@@ -399,14 +418,18 @@
     const q = state.searchQuery.trim().toLowerCase();
     if (q) {
       const noteTxt = state.notesMap.get(article.id)?.text || "";
-      const hay = `${article.title} ${article.authors} ${article.affiliation || ""} ${article.journalTitle} ${
-        article.journalFullTitle
-      } ${article.pmid} ${article.doi} ${article.abstractText} ${(article.keywords || []).join(" ")} ${
-        (article.meshTerms || []).join(" ")
-      } ${article.clinicalSummary?.caseIndication || ""} ${article.clinicalSummary?.mechanicsProtocol || ""} ${
-        article.clinicalSummary?.chairsidePearl || ""
-      } ${noteTxt}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+      if (state.smartSearchEnabled && SMART) {
+        if (SMART.scoreArticle(article, q, state.smartInterpretation, noteTxt) <= 0) return false;
+      } else {
+        const hay = `${article.title} ${article.authors} ${article.affiliation || ""} ${article.journalTitle} ${
+          article.journalFullTitle
+        } ${article.pmid} ${article.doi} ${article.abstractText} ${(article.keywords || []).join(" ")} ${
+          (article.meshTerms || []).join(" ")
+        } ${article.clinicalSummary?.caseIndication || ""} ${article.clinicalSummary?.mechanicsProtocol || ""} ${
+          article.clinicalSummary?.chairsidePearl || ""
+        } ${noteTxt}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
     }
 
     return true;
@@ -486,9 +509,12 @@
     if (q && !liveActive) {
       list = list.filter((a) => {
         const noteTxt = state.notesMap.get(a.id)?.text || "";
+        if (state.smartSearchEnabled && SMART) {
+          return SMART.scoreArticle(a, q, state.smartInterpretation, noteTxt) > 0;
+        }
         const hay = `${a.title} ${a.authors} ${a.affiliation || ""} ${a.journalTitle} ${a.journalFullTitle} ${
           a.pmid
-        } ${a.doi} ${a.abstractText} ${(a.keywords || []).join(" ")} ${(articleKeywordsAndMesh(a))} ${
+        } ${a.doi} ${a.abstractText} ${(a.keywords || []).join(" ")} ${articleKeywordsAndMesh(a)} ${
           a.clinicalSummary?.caseIndication || ""
         } ${a.clinicalSummary?.mechanicsProtocol || ""} ${a.clinicalSummary?.chairsidePearl || ""} ${noteTxt}`.toLowerCase();
         return hay.includes(q);
@@ -517,6 +543,14 @@
       });
     } else if (state.sortBy === "sjr") {
       copy.sort((a, b) => (b.journalMetrics?.sjr || 0) - (a.journalMetrics?.sjr || 0));
+    } else if (state.searchQuery.trim() && state.smartSearchEnabled && SMART && !isLiveFeedActive()) {
+      const q = state.searchQuery.trim();
+      copy.sort((a, b) => {
+        const sa = SMART.scoreArticle(a, q, state.smartInterpretation, state.notesMap.get(a.id)?.text || "");
+        const sb = SMART.scoreArticle(b, q, state.smartInterpretation, state.notesMap.get(b.id)?.text || "");
+        if (sb !== sa) return sb - sa;
+        return (b.pubDate || "").localeCompare(a.pubDate || "");
+      });
     } else if (isLiveFeedActive() && (state.sortBy === "newest" || state.sortBy === "pub_date" || state.sortBy === "relevance")) {
       const orderMap = new Map(state.liveQueryArticleIds.map((id, idx) => [id, idx]));
       copy.sort((a, b) => {
@@ -667,9 +701,16 @@
     if (!banner) return;
 
     let headingText = "All Clinical Orthodontics Cases";
-    const worldCount = isLiveFeedActive() && typeof state.liveTotalCount === "number"
-      ? state.liveTotalCount
-      : state.pubmedCatCounts.all;
+    const isUnfilteredScope =
+      state.scopeMode === "all" &&
+      state.selectedStage === "all" &&
+      state.selectedMechanics === "all" &&
+      state.selectedEvidence === "all" &&
+      state.yearWindow === "all" &&
+      !state.searchQuery.trim();
+    const worldCount =
+      state.pubmedCatCounts.all ||
+      (isUnfilteredScope && isLiveFeedActive() && typeof state.liveTotalCount === "number" ? state.liveTotalCount : null);
     let descText =
       typeof worldCount === "number" && worldCount > 0
         ? `Connected to NCBI PubMed worldwide (${worldCount.toLocaleString()} orthodontic articles indexed globally across all journals and years) with local offline caching.`
@@ -894,9 +935,16 @@
     }
 
     // Masthead Telemetry
+    const isPureGlobal =
+      state.scopeMode === "all" &&
+      state.selectedStage === "all" &&
+      state.selectedMechanics === "all" &&
+      state.selectedEvidence === "all" &&
+      state.yearWindow === "all" &&
+      !state.searchQuery.trim();
     const globalTotal =
-      (isLiveFeedActive() && typeof state.liveTotalCount === "number" ? state.liveTotalCount : null) ||
-      state.pubmedCatCounts.all;
+      state.pubmedCatCounts.all ||
+      (isPureGlobal && isLiveFeedActive() && typeof state.liveTotalCount === "number" ? state.liveTotalCount : null);
     const telSummary = document.getElementById("telemetryLibrarySummary");
     if (telSummary) {
       if (typeof globalTotal === "number" && globalTotal > 0) {
@@ -1067,6 +1115,8 @@
           state.searchQuery = "";
           const inp = document.getElementById("searchInput");
           if (inp) inp.value = "";
+          document.getElementById("btnClearSearch")?.classList.remove("visible");
+          applyLocalSmartInterpretation();
           renderAll();
           fetchLivePubMedView({ resetPage: true, silent: true });
         });
@@ -1357,11 +1407,371 @@
 
   function renderAll() {
     applyPrefsToDom();
+    updateAiSearchIndicators();
     renderNavigationRail();
     renderActiveScopeBanner();
+    renderSmartSearchBanner();
     renderCountsAndControls();
     renderFeedList();
     renderLiveStatusAndPagination();
+  }
+
+  /**
+   * Smart AI & Clinical Semantic Search UI + Pipeline
+   */
+  function updateAiSearchIndicators() {
+    const hasUserKey = Boolean(SMART?.getUserApiKey());
+    const aiReady = Boolean(state.serverGeminiConfigured || hasUserKey);
+
+    const dot = document.getElementById("aiStatusDot");
+    const cfgLabel = document.getElementById("aiConfigBtnLabel");
+    if (dot) dot.classList.toggle("ready", aiReady);
+    if (cfgLabel) cfgLabel.textContent = aiReady ? "Gemini AI" : "AI Key";
+
+    const smartBtn = document.getElementById("btnToggleSmartMode");
+    const smartLbl = document.getElementById("smartModeLabel");
+    if (smartBtn) {
+      smartBtn.classList.toggle("active", state.smartSearchEnabled);
+      smartBtn.setAttribute("aria-pressed", state.smartSearchEnabled ? "true" : "false");
+    }
+    if (smartLbl) smartLbl.textContent = state.smartSearchEnabled ? "Smart AI" : "Exact";
+
+    const modalStatus = document.getElementById("aiModalStatusBox");
+    if (modalStatus) {
+      if (state.serverGeminiConfigured) {
+        modalStatus.innerHTML =
+          "<strong>Gemini AI Search is active on server</strong> — live natural-language interpretation uses Gemini (`gemini-3.5-flash-lite` / `gemini-4-hydrogen`) automatically alongside our offline Clinical Ontology.";
+      } else if (hasUserKey) {
+        modalStatus.innerHTML =
+          "<strong>Personal Gemini AI Key saved on this device</strong> — natural-language queries use your Google Gemini key directly, alongside the instant Clinical Ontology.";
+      } else {
+        modalStatus.innerHTML =
+          "<strong>Offline Clinical Ontology active</strong> — 35+ orthodontic concept clusters and fuzzy semantic ranking are ready without an API key. Optionally add your free Google AI Studio key below for open-ended Gemini AI query understanding.";
+      }
+    }
+  }
+
+  function applyLocalSmartInterpretation() {
+    const q = state.searchQuery.trim();
+    if (!q || !state.smartSearchEnabled || !SMART) {
+      state.smartInterpretation = null;
+      state.smartFallbackPubMedClause = "";
+      state.smartSource = "ontology";
+      state.smartModel = "";
+      return;
+    }
+    const localRes = SMART.interpretLocally(q);
+    state.smartInterpretation = localRes?.interpretation || null;
+    state.smartFallbackPubMedClause = localRes?.interpretation?.fallbackPubMedClause || "";
+    state.smartSource = localRes?.source || "ontology";
+    state.smartModel = localRes?.model || "OrthoClinical Clinical Ontology";
+  }
+
+  function renderSmartSearchBanner() {
+    const banner = document.getElementById("smartSearchBanner");
+    if (!banner) return;
+
+    const q = state.searchQuery.trim();
+    if (!q) {
+      banner.hidden = true;
+      banner.innerHTML = "";
+      return;
+    }
+
+    banner.hidden = false;
+
+    if (!state.smartSearchEnabled) {
+      banner.innerHTML = `
+        <div class="smart-banner-head">
+          <span class="smart-source-badge is-exact">Exact Keyword Match</span>
+          <button type="button" class="link-action" id="btnSwitchToSmartFromBanner">Switch to Smart AI Search</button>
+        </div>
+        <p class="smart-banner-focus">Matching exact text for <strong>${escapeHtml(q)}</strong> across titles, abstracts, and PMIDs.</p>
+      `;
+      document.getElementById("btnSwitchToSmartFromBanner")?.addEventListener("click", () => {
+        state.smartSearchEnabled = true;
+        updateAiSearchIndicators();
+        triggerSearchPipeline({ immediate: true });
+      });
+      return;
+    }
+
+    const interp = state.smartInterpretation;
+    if (!interp) {
+      banner.hidden = true;
+      return;
+    }
+
+    const sourceLabel =
+      state.smartSource === "gemini"
+        ? `Gemini Clinical AI${state.smartModel ? ` · ${state.smartModel}` : ""}`
+        : state.smartSource === "direct-id"
+        ? "Direct Citation Lookup"
+        : "Smart Clinical Ontology";
+
+    const kwHtml = (interp.expandedKeywords || [])
+      .map((kw) => `<span class="smart-kw-tag">${escapeHtml(kw)}</span>`)
+      .join("");
+
+    // Filter action chips only for suggestions not already active
+    const filterChips = [];
+    if (
+      interp.suggestedCategory &&
+      interp.suggestedCategory !== "all" &&
+      !(state.scopeMode === "category" && state.selectedCategoryId === interp.suggestedCategory)
+    ) {
+      const cat = TAX.getCategoryById(interp.suggestedCategory);
+      if (cat) {
+        filterChips.push(
+          `<button type="button" class="smart-action-pill" data-action="apply-smart-filter" data-filter-type="category" data-filter-value="${escapeHtml(
+            cat.id
+          )}">+ Filter: ${escapeHtml(cat.shortLabel)}</button>`
+        );
+      }
+    }
+    if (interp.suggestedStage && interp.suggestedStage !== "all" && state.selectedStage !== interp.suggestedStage) {
+      filterChips.push(
+        `<button type="button" class="smart-action-pill" data-action="apply-smart-filter" data-filter-type="stage" data-filter-value="${escapeHtml(
+          interp.suggestedStage
+        )}">+ Stage: ${escapeHtml(STAGE_SHORT[interp.suggestedStage] || interp.suggestedStage)}</button>`
+      );
+    }
+    if (
+      interp.suggestedMechanics &&
+      interp.suggestedMechanics !== "all" &&
+      state.selectedMechanics !== interp.suggestedMechanics
+    ) {
+      filterChips.push(
+        `<button type="button" class="smart-action-pill" data-action="apply-smart-filter" data-filter-type="mech" data-filter-value="${escapeHtml(
+          interp.suggestedMechanics
+        )}">+ Mechanics: ${escapeHtml(MECH_SHORT[interp.suggestedMechanics] || interp.suggestedMechanics)}</button>`
+      );
+    }
+    if (
+      interp.suggestedEvidence &&
+      interp.suggestedEvidence !== "all" &&
+      state.selectedEvidence !== interp.suggestedEvidence
+    ) {
+      filterChips.push(
+        `<button type="button" class="smart-action-pill" data-action="apply-smart-filter" data-filter-type="ev" data-filter-value="${escapeHtml(
+          interp.suggestedEvidence
+        )}">+ Evidence: ${escapeHtml(interp.suggestedEvidence)}</button>`
+      );
+    }
+
+    const relatedHtml = (interp.relatedQueries || [])
+      .map(
+        (rq) =>
+          `<button type="button" class="smart-related-pill" data-action="run-smart-query" data-query="${escapeHtml(
+            rq
+          )}">${escapeHtml(rq)}</button>`
+      )
+      .join("");
+
+    banner.innerHTML = `
+      <div class="smart-banner-head">
+        <span class="smart-source-badge">
+          <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 24A14.3 14.3 0 0 0 0 12 14.3 14.3 0 0 0 12 0a14.3 14.3 0 0 0 12 12 14.3 14.3 0 0 0-12 12" fill="currentColor"/>
+          </svg>
+          <span>${escapeHtml(sourceLabel)}</span>
+        </span>
+        <span class="smart-row-label">
+          ${
+            state.smartAiLoading
+              ? "Refining with Gemini AI…"
+              : typeof state.liveTotalCount === "number" && isLiveFeedActive()
+              ? `${state.liveTotalCount.toLocaleString()} worldwide PubMed matches`
+              : "Instant offline semantic match"
+          }
+        </span>
+      </div>
+      <p class="smart-banner-intent">${escapeHtml(interp.clinicalIntent || "")}</p>
+      ${interp.chairsideFocus ? `<p class="smart-banner-focus">${escapeHtml(interp.chairsideFocus)}</p>` : ""}
+      ${
+        kwHtml
+          ? `<div class="smart-banner-row"><span class="smart-row-label">Academic terms:</span>${kwHtml}</div>`
+          : ""
+      }
+      ${
+        filterChips.length > 0
+          ? `<div class="smart-banner-row"><span class="smart-row-label">Suggested filters:</span>${filterChips.join("")}</div>`
+          : ""
+      }
+      ${
+        relatedHtml
+          ? `<div class="smart-banner-row"><span class="smart-row-label">Related queries:</span>${relatedHtml}</div>`
+          : ""
+      }
+    `;
+  }
+
+  function closeSearchSuggestions() {
+    state.suggestOpen = false;
+    state.suggestIndex = -1;
+    const dd = document.getElementById("searchSuggestDropdown");
+    const inp = document.getElementById("searchInput");
+    if (dd) {
+      dd.hidden = true;
+      dd.innerHTML = "";
+    }
+    if (inp) inp.setAttribute("aria-expanded", "false");
+  }
+
+  function renderSearchSuggestions() {
+    const dd = document.getElementById("searchSuggestDropdown");
+    const inp = document.getElementById("searchInput");
+    if (!dd || !SMART) return;
+
+    const topicPool = state.customTopics || [];
+    const items = SMART.getAutocompleteSuggestions(state.searchQuery, {
+      articles: state.allArticles,
+      categories: TAX.CATEGORIES,
+      customTopics: topicPool
+    });
+
+    state.suggestItems = items;
+    state.suggestIndex = -1;
+
+    if (!items || items.length === 0) {
+      closeSearchSuggestions();
+      return;
+    }
+
+    let html = "";
+    let lastGroup = "";
+    items.forEach((item, idx) => {
+      if (item.group && item.group !== lastGroup) {
+        lastGroup = item.group;
+        html += `<div class="suggest-group-title">${escapeHtml(item.group)}</div>`;
+      }
+      html += `
+        <button type="button" class="suggest-item" role="option" data-suggest-idx="${idx}" aria-selected="false">
+          <span class="suggest-item-label">${escapeHtml(item.label)}</span>
+          <span class="suggest-item-meta">${escapeHtml(item.meta || "")}</span>
+        </button>
+      `;
+    });
+
+    dd.innerHTML = html;
+    dd.hidden = false;
+    state.suggestOpen = true;
+    if (inp) inp.setAttribute("aria-expanded", "true");
+  }
+
+  function executeSuggestionItem(item) {
+    if (!item) return;
+    closeSearchSuggestions();
+    if (item.type === "category" && item.categoryId) {
+      state.scopeMode = "category";
+      state.selectedCategoryId = item.categoryId;
+      state.selectedCustomTopicId = null;
+      state.searchQuery = "";
+      const inp = document.getElementById("searchInput");
+      if (inp) inp.value = "";
+      document.getElementById("btnClearSearch")?.classList.remove("visible");
+      applyLocalSmartInterpretation();
+      renderAll();
+      fetchLivePubMedView({ resetPage: true, silent: true });
+      return;
+    }
+    if (item.type === "favorite" && item.topicId) {
+      state.scopeMode = "custom-topic";
+      state.selectedCustomTopicId = item.topicId;
+      state.searchQuery = "";
+      const inp = document.getElementById("searchInput");
+      if (inp) inp.value = "";
+      document.getElementById("btnClearSearch")?.classList.remove("visible");
+      applyLocalSmartInterpretation();
+      renderAll();
+      fetchLivePubMedView({ resetPage: true, silent: true });
+      return;
+    }
+    if (item.value) {
+      const inp = document.getElementById("searchInput");
+      if (inp) inp.value = item.value;
+      state.searchQuery = item.value;
+      document.getElementById("btnClearSearch")?.classList.toggle("visible", item.value.length > 0);
+      triggerSearchPipeline({ immediate: true });
+    }
+  }
+
+  let searchDebounceTimer = null;
+  let geminiAbortController = null;
+
+  function triggerSearchPipeline({ immediate = false } = {}) {
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = null;
+    }
+    if (geminiAbortController) {
+      geminiAbortController.abort();
+      geminiAbortController = null;
+    }
+
+    applyLocalSmartInterpretation();
+    renderSmartSearchBanner();
+    renderCountsAndControls();
+    renderFeedList();
+    renderLiveStatusAndPagination();
+
+    const q = state.searchQuery.trim();
+    const runAsyncLookup = async () => {
+      if (q && SMART) {
+        SMART.saveRecentSearch(q);
+      }
+
+      fetchLivePubMedView({ resetPage: true, silent: true });
+
+      const hasAi = state.serverGeminiConfigured || Boolean(SMART?.getUserApiKey());
+      if (q && state.smartSearchEnabled && SMART && !SMART.isDirectIdentifierQuery(q) && hasAi) {
+        const localClause = state.smartInterpretation?.pubmedBoolean || "";
+        const controller = new AbortController();
+        geminiAbortController = controller;
+        state.smartAiLoading = true;
+        renderSmartSearchBanner();
+
+        try {
+          const aiRes = await SMART.interpretWithGemini(
+            q,
+            {
+              activeCategory: state.scopeMode === "category" ? state.selectedCategoryId : "all",
+              activeStage: state.selectedStage,
+              activeMechanics: state.selectedMechanics
+            },
+            { signal: controller.signal, serverConfigured: state.serverGeminiConfigured }
+          );
+
+          if (controller.signal.aborted || state.searchQuery.trim() !== q) return;
+          if (aiRes && aiRes.interpretation) {
+            state.smartInterpretation = aiRes.interpretation;
+            state.smartSource = "gemini";
+            state.smartModel = aiRes.model || "gemini-3.5-flash-lite";
+            state.smartAiLoading = false;
+            renderSmartSearchBanner();
+            renderCountsAndControls();
+            renderFeedList();
+
+            if (aiRes.interpretation.pubmedBoolean && aiRes.interpretation.pubmedBoolean !== localClause) {
+              fetchLivePubMedView({ resetPage: true, silent: true });
+            }
+          }
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        } finally {
+          if (geminiAbortController === controller) {
+            state.smartAiLoading = false;
+            renderSmartSearchBanner();
+          }
+        }
+      }
+    };
+
+    if (immediate || !q) {
+      runAsyncLookup();
+    } else {
+      searchDebounceTimer = setTimeout(runAsyncLookup, 480);
+    }
   }
 
   /**
@@ -2235,33 +2645,116 @@
 
     const searchInp = document.getElementById("searchInput");
     const clearBtn = document.getElementById("btnClearSearch");
-    let searchDebounceTimer = null;
+    const suggestDd = document.getElementById("searchSuggestDropdown");
+
+    document.getElementById("btnToggleSmartMode")?.addEventListener("click", () => {
+      state.smartSearchEnabled = !state.smartSearchEnabled;
+      updateAiSearchIndicators();
+      triggerSearchPipeline({ immediate: true });
+      showToast(
+        state.smartSearchEnabled
+          ? "Smart AI Clinical Search enabled"
+          : "Switched to Exact Keyword Search"
+      );
+    });
+
+    const aiModal = document.getElementById("aiSearchModalBackdrop");
+    document.getElementById("btnOpenAiSearchConfig")?.addEventListener("click", () => {
+      updateAiSearchIndicators();
+      const keyInp = document.getElementById("geminiUserKeyInput");
+      if (keyInp) keyInp.value = SMART?.getUserApiKey() || "";
+      aiModal?.classList.add("open");
+    });
+    document.getElementById("btnCloseAiSearchModal")?.addEventListener("click", () => {
+      aiModal?.classList.remove("open");
+    });
+    document.getElementById("btnClearGeminiKey")?.addEventListener("click", () => {
+      SMART?.setUserApiKey("");
+      const keyInp = document.getElementById("geminiUserKeyInput");
+      if (keyInp) keyInp.value = "";
+      updateAiSearchIndicators();
+      showToast("Removed local Gemini API key");
+    });
+    document.getElementById("aiKeyForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = (document.getElementById("geminiUserKeyInput")?.value || "").trim();
+      SMART?.setUserApiKey(val);
+      updateAiSearchIndicators();
+      aiModal?.classList.remove("open");
+      showToast(val ? "Saved personal Gemini AI key on this device" : "Local Gemini AI key cleared");
+      if (val && state.searchQuery.trim() && state.smartSearchEnabled) {
+        triggerSearchPipeline({ immediate: true });
+      }
+    });
+
+    searchInp?.addEventListener("focus", () => {
+      renderSearchSuggestions();
+    });
+
     searchInp?.addEventListener("input", () => {
       state.searchQuery = searchInp.value;
       clearBtn?.classList.toggle("visible", searchInp.value.length > 0);
-      renderCountsAndControls();
-      renderFeedList();
-      renderLiveStatusAndPagination();
-      if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-      searchDebounceTimer = setTimeout(() => {
-        fetchLivePubMedView({ resetPage: true, silent: true });
-      }, 450);
+      renderSearchSuggestions();
+      triggerSearchPipeline({ immediate: false });
     });
+
     searchInp?.addEventListener("keydown", (e) => {
+      if (state.suggestOpen && state.suggestItems.length > 0) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          state.suggestIndex = (state.suggestIndex + 1) % state.suggestItems.length;
+          suggestDd?.querySelectorAll(".suggest-item").forEach((el, idx) => {
+            const active = idx === state.suggestIndex;
+            el.classList.toggle("is-active", active);
+            el.setAttribute("aria-selected", active ? "true" : "false");
+          });
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          state.suggestIndex =
+            state.suggestIndex <= 0 ? state.suggestItems.length - 1 : state.suggestIndex - 1;
+          suggestDd?.querySelectorAll(".suggest-item").forEach((el, idx) => {
+            const active = idx === state.suggestIndex;
+            el.classList.toggle("is-active", active);
+            el.setAttribute("aria-selected", active ? "true" : "false");
+          });
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeSearchSuggestions();
+          return;
+        }
+      }
+
       if (e.key === "Enter") {
         e.preventDefault();
-        if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+        if (state.suggestOpen && state.suggestIndex >= 0 && state.suggestItems[state.suggestIndex]) {
+          executeSuggestionItem(state.suggestItems[state.suggestIndex]);
+          return;
+        }
+        closeSearchSuggestions();
         state.searchQuery = searchInp.value;
-        fetchLivePubMedView({ resetPage: true, silent: true });
+        triggerSearchPipeline({ immediate: true });
       }
     });
+
+    suggestDd?.addEventListener("mousedown", (e) => {
+      const btn = e.target.closest("[data-suggest-idx]");
+      if (btn) {
+        e.preventDefault();
+        const idx = parseInt(btn.getAttribute("data-suggest-idx"), 10);
+        executeSuggestionItem(state.suggestItems[idx]);
+      }
+    });
+
     clearBtn?.addEventListener("click", () => {
-      if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
       if (searchInp) searchInp.value = "";
       state.searchQuery = "";
       clearBtn.classList.remove("visible");
-      renderAll();
-      fetchLivePubMedView({ resetPage: true, silent: true });
+      closeSearchSuggestions();
+      triggerSearchPipeline({ immediate: true });
     });
 
     // Export Buttons
@@ -2273,10 +2766,14 @@
 
     // Global Click Delegation (Rail + Cards + Modals backdrop)
     document.addEventListener("click", async (e) => {
-      // Close quartile popover when clicking outside
+      // Close quartile popover & search autocomplete when clicking outside
       const pop = document.getElementById("quartilePopover");
       if (pop?.classList.contains("open") && !pop.contains(e.target) && !e.target.closest('[data-action="inspect-quartile"]')) {
         pop.classList.remove("open");
+      }
+      const searchShell = document.getElementById("smartSearchShell");
+      if (state.suggestOpen && searchShell && !searchShell.contains(e.target)) {
+        closeSearchSuggestions();
       }
 
       // Close modal when clicking backdrop directly
@@ -2316,6 +2813,32 @@
         fetchLivePubMedView({ resetPage: true, silent: true });
       } else if (action === "load-more-pubmed") {
         fetchLivePubMedView({ resetPage: false, silent: true });
+      } else if (action === "apply-smart-filter") {
+        const fType = actEl.getAttribute("data-filter-type");
+        const fVal = actEl.getAttribute("data-filter-value") || "all";
+        if (fType === "category") {
+          state.scopeMode = fVal === "all" ? "all" : "category";
+          state.selectedCategoryId = fVal;
+          state.selectedCustomTopicId = null;
+        } else if (fType === "stage") {
+          state.selectedStage = fVal;
+        } else if (fType === "mech") {
+          state.selectedMechanics = fVal;
+        } else if (fType === "ev") {
+          state.selectedEvidence = fVal;
+        }
+        renderAll();
+        fetchLivePubMedView({ resetPage: true, silent: true });
+      } else if (action === "run-smart-query") {
+        const rq = actEl.getAttribute("data-query") || "";
+        if (rq) {
+          const inp = document.getElementById("searchInput");
+          if (inp) inp.value = rq;
+          state.searchQuery = rq;
+          document.getElementById("btnClearSearch")?.classList.add("visible");
+          closeSearchSuggestions();
+          triggerSearchPipeline({ immediate: true });
+        }
       } else if (action === "edit-custom-topic") {
         const topicId = actEl.getAttribute("data-topic-id");
         const found = state.customTopics.find((t) => t.id === topicId);
@@ -2459,6 +2982,13 @@
     startDeviceClock();
     renderAll();
     registerOfflineServiceWorker();
+
+    if (SMART) {
+      SMART.checkServerStatus().then((status) => {
+        state.serverGeminiConfigured = Boolean(status?.configured);
+        updateAiSearchIndicators();
+      });
+    }
 
     // Automatically connect to live NCBI PubMed worldwide when online and cache results offline
     if (typeof navigator === "undefined" || navigator.onLine !== false) {

@@ -4,7 +4,7 @@
  * so the application opens and functions 100% offline even after closing the browser.
  */
 
-const CACHE_NAME = "orthoclinical-offline-v4";
+const CACHE_NAME = "orthoclinical-offline-v5";
 
 const CORE_ASSETS = [
   "./",
@@ -24,6 +24,7 @@ const CORE_ASSETS = [
   "./js/clinical-synthesizer.js",
   "./js/offline-store.js",
   "./js/clinical-sync.js",
+  "./js/smart-search.js",
   "./js/app.js"
 ];
 
@@ -57,8 +58,8 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
 
-  // Network-first for same-origin assets so updates show immediately, falling back to cache offline
-  if (url.origin !== self.location.origin) {
+  // Network-first for same-origin static assets; skip cross-origin & /api/ endpoints
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) {
     return;
   }
 
