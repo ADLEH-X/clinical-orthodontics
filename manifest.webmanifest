@@ -1,0 +1,18 @@
+{
+  "name": "OrthoClinical — Offline Clinical Orthodontics Reference",
+  "short_name": "OrthoClinical",
+  "description": "Offline-first clinical orthodontics treatment protocols, case updates, SCImago journal quartiles, and reader-defined clinical topics.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F1ECE2",
+  "theme_color": "#12203A",
+  "icons": [
+    {
+      "src": "assets/icons/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "ortho-clinical-offline",
+  "version": "1.0.0",
+  "description": "Offline-first Clinical Orthodontics Case & Treatment Evidence Web App with Live Global PubMed Sync, SCImago Quartiles, and Reader-Defined Favorite Topics",
+  "scripts": {
+    "dev": "node server.js --open",
+    "start": "node server.js --open",
+    "serve": "node server.js"
+  },
+  "license": "MIT"
+}

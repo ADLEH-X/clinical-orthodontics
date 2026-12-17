@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="paper" data-text-size="default" data-font-style="serif" data-width="focused">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OrthoClinical — Offline Clinical Orthodontics Case &amp; Treatment Reference</title>
+  <meta name="description" content="Offline-first clinical orthodontics reference for keeping updated on treatment of malocclusions, aligners, TADs, impactions, expansion, and custom clinician-defined topics." />
+  <meta name="theme-color" content="#F1ECE2" />
+
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="assets/icons/app-icon.svg" />
+
+  <!-- Prevent flash of wrong theme on first paint -->
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem("orthoclinical_reader_prefs_v1");
+        if (raw) {
+          var p = JSON.parse(raw);
+          if (p && p.theme) {
+            document.documentElement.dataset.theme = p.theme;
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta && p.theme === "midnight") meta.setAttribute("content", "#0D1322");
+            return;
+          }
+        }
+        if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+          document.documentElement.dataset.theme = "midnight";
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute("content", "#0D1322");
+        }
+      } catch (_) {}
+    })();
+  </script>
+
+  <!-- 100% Self-Hosted Local WOFF2 Typography (Zero CDN dependency) -->
+  <link rel="stylesheet" href="fonts.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-dim-read="true">
+
+  <!-- ========================================================================
+       Sticky Clinical Header
+       ======================================================================== -->
+  <header class="app-header">
+    <div class="header-inner">
+      <a class="brand-group" href="./index.html" aria-label="OrthoClinical Offline Home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
+            <path d="M8 11.5C8 7.9 10.1 5.7 12.8 5.7C14.5 5.7 15.6 6.6 16 7.4C16.4 6.6 17.5 5.7 19.2 5.7C21.9 5.7 24 7.9 24 11.5C24 15.2 22.9 17.9 21.6 21.1C20.8 23.3 19.6 26.8 18.3 26.8C17.3 26.8 16.9 24.1 16 21.8C15.1 24.1 14.7 26.8 13.7 26.8C12.4 26.8 11.2 23.3 10.4 21.1C9.1 17.9 8 15.2 8 11.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M3.5 13.6H28.5" stroke="var(--clinical-emerald)" stroke-width="2.3" stroke-linecap="round"/>
+            <rect x="12.6" y="10.6" width="6.8" height="6" rx="1.2" fill="var(--bg-page)" stroke="currentColor" stroke-width="1.5"/>
+            <circle cx="16" cy="13.6" r="1.15" fill="var(--accent)"/>
+          </svg>
+        </span>
+        <span class="brand-title">Ortho<em>Clinical</em></span>
+      </a>
+
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="btnOpenLibraryModal" title="Import offline knowledge packs (.json, .ris, .nbib, .xml), add manual protocols, or sync PubMed">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>Library</span>
+        </button>
+
+        <button type="button" class="icon-btn icon-btn-square" id="btnOpenComfortModal" title="Reading settings: theme, text size, clinical briefs" aria-label="Reading settings">
+          <span class="aa-glyph">Aa</span>
+        </button>
+
+        <button type="button" class="icon-btn icon-btn-square" id="btnToggleDarkMode" aria-label="Switch to dark mode" aria-pressed="false" title="Toggle dark mode">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+
+        <button type="button" class="btn-primary-action" id="btnSyncOnline" title="Optional online sync: fetch newest clinical orthodontic studies from PubMed and save offline">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+            <path d="M16 16h5v5"/>
+          </svg>
+          <span id="syncBtnLabel">Updates</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       Masthead & Chairside Introduction
+       ======================================================================== -->
+  <section class="masthead" aria-label="Clinical Orthodontics Reference Overview">
+    <div class="masthead-inner">
+      <div class="masthead-top">
+        <div class="masthead-main">
+          <h1 class="masthead-title">
+            Evidence-Based <em>Clinical Orthodontics</em>
+          </h1>
+          <p class="masthead-lede">
+            Made for orthodontists who are busy in the clinic. Find the latest treatment evidence by the case in front of you — malocclusion, growth stage, or appliance — and read the clinical takeaway in seconds, between patients.
+          </p>
+        </div>
+
+        <div class="device-clock" aria-label="Current time on this device">
+          <time id="clockTime" class="clock-time">--:--:--</time>
+          <span id="clockDate" class="clock-date"></span>
+          <span id="clockZone" class="clock-zone"></span>
+        </div>
+      </div>
+
+      <!-- Interactive Quick Topic & Library Utility Strip -->
+      <div class="masthead-bar">
+        <div class="masthead-telemetry">
+          <span id="telemetryLibrarySummary">Loading offline clinical library…</span>
+          <span class="telemetry-sep">/</span>
+          <span id="telemetrySyncStatus">Local storage active</span>
+        </div>
+
+        <div class="masthead-quick-links">
+          <button type="button" class="link-action" id="btnOpenManualEntry">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            <span>Add Case Protocol</span>
+          </button>
+          <button type="button" class="link-action" data-export-format="json" title="Save complete offline library, custom topics &amp; chairside notes as a portable .json pack">
+            <span>Backup Pack (.JSON)</span>
+          </button>
+          <button type="button" class="link-action" data-export-format="ris" title="Export current view to Zotero or EndNote (.ris)">
+            <span>Export .RIS</span>
+          </button>
+          <button type="button" class="link-action" data-export-format="csv" title="Export current view with SCImago quartiles &amp; clinical pearls (.csv)">
+            <span>Export .CSV</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================================================
+       Two-Column Clinical Workbench:
+       Left Rail = My Defined Topics + 10 Clinical Categories
+       Right Column = Multi-Facet Case Filter + Structured Clinical Cards
+       ======================================================================== -->
+  <div class="workbench-shell">
+
+    <!-- Mobile Category Drawer Toggle -->
+    <div class="mobile-rail-bar">
+      <button type="button" class="mobile-rail-toggle" id="btnToggleMobileRail" aria-expanded="false" aria-controls="clinicalSidebar">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"/>
+          <line x1="3" y1="12" x2="15" y2="12"/>
+          <line x1="3" y1="18" x2="18" y2="18"/>
+        </svg>
+        <span id="mobileActiveTopicLabel">Browse Categories &amp; Favorites</span>
+      </button>
+      <button type="button" class="mobile-define-btn" id="btnOpenTopicModalMobile">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+        <span>Add Favorite</span>
+      </button>
+    </div>
+
+    <!-- Left Navigation Rail: Favorite Topics & Clinical Taxonomy -->
+    <aside class="clinical-rail" id="clinicalSidebar" aria-label="Clinical Categories and Favorite Topics">
+
+      <!-- 1. Reader-Defined Favorite Topics -->
+      <section class="rail-section" aria-labelledby="headingCustomTopics">
+        <div class="rail-section-header">
+          <h2 class="rail-heading" id="headingCustomTopics">
+            <svg class="rail-star" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+            </svg>
+            <span>My Favorite Topics</span>
+          </h2>
+          <button type="button" class="rail-add-btn" id="btnOpenTopicModalRail" title="Add a favorite topic">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            <span>Add</span>
+          </button>
+        </div>
+        <p class="rail-help-note">
+          Star the topics you read most. They're saved on this device and stay here when you close and reopen the site.
+        </p>
+        <div class="custom-topics-list" id="customTopicsList" role="list">
+          <!-- Populated by app.js -->
+        </div>
+      </section>
+
+      <!-- 2. 10 Core Clinical Orthodontic Categories -->
+      <section class="rail-section" aria-labelledby="headingClinicalCategories">
+        <div class="rail-section-header">
+          <h2 class="rail-heading" id="headingClinicalCategories">Clinical Categories</h2>
+        </div>
+        <nav class="category-nav-list" id="categoryNavList" aria-label="Orthodontic Case Categories">
+          <!-- Populated by app.js -->
+        </nav>
+      </section>
+
+    </aside>
+
+    <!-- Main Clinical Reading & Case Filtering Column -->
+    <main class="reading-column" id="mainReadingColumn">
+
+      <!-- Active Category / Custom Topic Scope Banner -->
+      <section class="scope-banner" id="activeScopeBanner" aria-live="polite">
+        <!-- Populated dynamically by app.js -->
+      </section>
+
+      <!-- Multi-Facet Case Filter & Search Panel -->
+      <section class="controls-panel" aria-label="Case profile filters and search">
+        <div class="controls-top-row">
+          <div class="view-tabs" role="tablist" aria-label="Library views">
+            <button type="button" class="view-tab active" data-tab="all" role="tab" aria-selected="true">
+              <span>All Cases</span>
+              <span class="tab-count" id="tabCountAll">0</span>
+            </button>
+            <button type="button" class="view-tab" data-tab="unread" role="tab" aria-selected="false">
+              <span>Unread</span>
+              <span class="tab-count" id="tabCountUnread">0</span>
+            </button>
+            <button type="button" class="view-tab" data-tab="saved" role="tab" aria-selected="false">
+              <span>Saved</span>
+              <span class="tab-count" id="tabCountSaved">0</span>
+            </button>
+            <button type="button" class="view-tab" data-tab="notes" role="tab" aria-selected="false">
+              <span>My Notes</span>
+              <span class="tab-count" id="tabCountNotes">0</span>
+            </button>
+          </div>
+
+          <div class="search-box">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"/>
+              <path d="m21 21-4.3-4.3"/>
+            </svg>
+            <input
+              type="search"
+              id="searchInput"
+              class="search-input"
+              placeholder="Search all PubMed orthodontics worldwide — topic, appliance, author, PMID… ( / )"
+              aria-label="Search clinical orthodontic cases and articles"
+            />
+            <button type="button" class="search-clear-btn" id="btnClearSearch" aria-label="Clear search">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                <path d="M18 6 6 18M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Color-Coded Chairside Case Profile Facets -->
+        <div class="facet-groups-stack">
+          <div class="facet-group">
+            <span class="facet-label">Patient stage</span>
+            <div class="facet-chips" id="facetChips_stage" role="group" aria-label="Filter by patient growth stage"></div>
+          </div>
+
+          <div class="facet-group">
+            <span class="facet-label">Mechanics / appliance</span>
+            <div class="facet-chips" id="facetChips_mech" role="group" aria-label="Filter by mechanics or appliance"></div>
+          </div>
+
+          <div class="facet-group">
+            <span class="facet-label">Evidence level</span>
+            <div class="facet-chips" id="facetChips_ev" role="group" aria-label="Filter by evidence level"></div>
+          </div>
+        </div>
+
+        <!-- SCImago Quartile Filter + Sort + Save as Favorite -->
+        <div class="quartile-sort-row">
+          <div class="quartile-pills-group" role="group" aria-label="Filter by SCImago Journal Quartile">
+            <span class="facet-label">Journal rank</span>
+            <button type="button" class="q-filter-btn active" data-q="all">
+              <span>All Ranks</span>
+              <span class="q-count" id="qCount_all">0</span>
+            </button>
+            <button type="button" class="q-filter-btn" data-q="Q1" title="Top 25% of journals in SCImago SJR">
+              <span class="q-dot q1"></span>
+              <span>Q1</span>
+              <span class="q-count" id="qCount_Q1">0</span>
+            </button>
+            <button type="button" class="q-filter-btn" data-q="Q2" title="25%–50% of journals in SCImago SJR">
+              <span class="q-dot q2"></span>
+              <span>Q2</span>
+              <span class="q-count" id="qCount_Q2">0</span>
+            </button>
+            <button type="button" class="q-filter-btn" data-q="Q3" title="50%–75% of journals in SCImago SJR">
+              <span class="q-dot q3"></span>
+              <span>Q3</span>
+              <span class="q-count" id="qCount_Q3">0</span>
+            </button>
+            <button type="button" class="q-filter-btn" data-q="Q4" title="75%–100% of journals in SCImago SJR">
+              <span class="q-dot q4"></span>
+              <span>Q4</span>
+              <span class="q-count" id="qCount_Q4">0</span>
+            </button>
+            <button type="button" class="q-filter-btn" data-q="Unranked" title="International, emerging, or regional PubMed journals outside SCImago Q1–Q4">
+              <span class="q-dot qunranked"></span>
+              <span>Other</span>
+              <span class="q-count" id="qCount_Unranked">0</span>
+            </button>
+          </div>
+
+          <div class="sort-save-group">
+            <button type="button" class="save-filter-topic-btn" id="btnSaveCurrentFilterAsTopic" style="display:none;" title="Save active category, case facets, and search term to My Favorite Topics">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+              </svg>
+              <span>Save as Favorite</span>
+            </button>
+
+            <select id="selectYearWindow" class="select-pill" aria-label="Filter PubMed publication time window">
+              <option value="all">Years: All PubMed</option>
+              <option value="30d">Last 30 days</option>
+              <option value="90d">Last 90 days</option>
+              <option value="2026">2026</option>
+              <option value="2025">2025</option>
+              <option value="2024">2024</option>
+              <option value="2020-2023">2020–2023</option>
+              <option value="2010-2019">2010–2019</option>
+              <option value="pre-2010">Archive (&lt;2010)</option>
+            </select>
+
+            <select id="selectSortBy" class="select-pill" aria-label="Sort clinical cases by">
+              <option value="newest">Sort: Newest on PubMed</option>
+              <option value="pub_date">Sort: Publication date</option>
+              <option value="relevance">Sort: Best match</option>
+              <option value="evidence">Sort: Highest evidence level</option>
+              <option value="quartile">Sort: Quartile (Q1 → Q4)</option>
+              <option value="sjr">Sort: Highest SJR score</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- Saved List Export Strip -->
+      <div id="savedExportBar" class="saved-export-bar" style="display:none;">
+        <span class="saved-export-title">Saved clinical case list · persisted offline on this device</span>
+        <div class="saved-export-actions">
+          <button type="button" class="card-action-btn" data-export-format="ris">.RIS (Zotero / EndNote)</button>
+          <button type="button" class="card-action-btn" data-export-format="bib">.BibTeX</button>
+          <button type="button" class="card-action-btn" data-export-format="csv">.CSV</button>
+          <button type="button" class="card-action-btn" data-export-format="json">.JSON Pack</button>
+        </div>
+      </div>
+
+      <!-- Live Global PubMed Connection Status Strip -->
+      <div class="live-pubmed-strip" id="livePubmedStatusStrip" style="display:none;" aria-live="polite"></div>
+
+      <!-- Clinical Case & Article Feed -->
+      <section class="feed-list" id="feedListContainer" aria-live="polite">
+        <!-- Populated dynamically by app.js -->
+      </section>
+
+      <!-- Global PubMed Deep Pagination Bar -->
+      <div class="pubmed-pagination" id="pubmedPaginationBox" style="display:none;"></div>
+
+      <footer class="site-footer">
+        <span>OrthoClinical · Offline Clinical Orthodontics Edition</span>
+        <span>Verified against NCBI PubMed &amp; SCImago Journal Rank (SJR)</span>
+        <span>Chairside summaries distill abstracts for rapid orientation — always confirm radiographs, root proximity, and full protocols before clinical application.</span>
+      </footer>
+
+    </main>
+  </div>
+
+  <!-- SCImago Quartile Details Popover -->
+  <aside class="quartile-popover" id="quartilePopover" role="dialog" aria-label="Journal Quartile Details"></aside>
+
+  <!-- ========================================================================
+       Modal 1: Define / Edit Custom Clinical Topic
+       ======================================================================== -->
+  <div class="modal-backdrop" id="topicModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="topicModalTitle">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h2 class="modal-title" id="topicModalTitle">Add a Favorite Topic</h2>
+        <button type="button" class="modal-close-btn" id="btnCloseTopicModal" aria-label="Close topic builder">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <p class="modal-lede">
+        Star a clinical topic tailored to the cases you treat. Your topic stays pinned in <strong>My Favorite Topics</strong> on this device across visits and automatically matches both existing offline studies and future imports.
+      </p>
+
+      <form id="customTopicForm" novalidate>
+        <input type="hidden" id="topicEditId" value="" />
+
+        <div class="form-grid-two">
+          <div class="setting-row">
+            <label class="setting-label" for="topicNameInput">Topic Name</label>
+            <input
+              type="text"
+              id="topicNameInput"
+              class="text-input"
+              placeholder="e.g., High-Angle Class II Extraction with TADs"
+              required
+            />
+          </div>
+
+          <div class="setting-row">
+            <span class="setting-label">Marker Colour</span>
+            <div class="color-swatch-row" id="topicColorPicker">
+              <!-- Populated by app.js -->
+            </div>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <label class="setting-label" for="topicDescInput">Clinical Scope / Reminder (optional)</label>
+          <input
+            type="text"
+            id="topicDescInput"
+            class="text-input"
+            placeholder="e.g., En-masse retraction, vertical molar control, and anchorage preservation"
+          />
+        </div>
+
+        <div class="setting-row">
+          <span class="setting-label">Include Clinical Categories (choose one or more, or leave blank for all)</span>
+          <div class="checkbox-chip-grid" id="topicCategoriesCheckboxes">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+
+        <div class="form-grid-two">
+          <div class="setting-row">
+            <span class="setting-label">Patient Growth Stage</span>
+            <div class="checkbox-chip-grid" id="topicStagesCheckboxes">
+              <!-- Populated by app.js -->
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <span class="setting-label">Appliance / Mechanics</span>
+            <div class="checkbox-chip-grid" id="topicMechanicsCheckboxes">
+              <!-- Populated by app.js -->
+            </div>
+          </div>
+        </div>
+
+        <div class="form-grid-two">
+          <div class="setting-row">
+            <label class="setting-label" for="topicIncludeKeywords">Clinical Keywords (comma-separated)</label>
+            <input
+              type="text"
+              id="topicIncludeKeywords"
+              class="text-input"
+              placeholder="e.g., infrazygomatic, distalization, torque"
+            />
+          </div>
+
+          <div class="setting-row">
+            <label class="setting-label" for="topicExcludeKeywords">Exclude Terms (optional)</label>
+            <input
+              type="text"
+              id="topicExcludeKeywords"
+              class="text-input"
+              placeholder="e.g., cleft, animal"
+            />
+          </div>
+        </div>
+
+        <div class="topic-preview-meter" id="topicLiveMatchPreview">
+          Matches <strong>0</strong> cases in your current offline library
+        </div>
+
+        <div class="modal-footer-actions">
+          <button type="button" class="btn-secondary" id="btnCancelTopicModal">Cancel</button>
+          <button type="submit" class="btn-primary-action" id="btnSaveCustomTopic">Save to Favorites</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       Modal 2: Offline Library Manager (Import Packs / Manual Case Entry / Backup)
+       ======================================================================== -->
+  <div class="modal-backdrop" id="libraryModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="libraryModalTitle">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h2 class="modal-title" id="libraryModalTitle">Offline Clinical Library &amp; Updates</h2>
+        <button type="button" class="modal-close-btn" id="btnCloseLibraryModal" aria-label="Close library manager">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="library-tabs" role="tablist">
+        <button type="button" class="lib-tab active" data-lib-tab="import">Import Offline File</button>
+        <button type="button" class="lib-tab" data-lib-tab="manual">Add Case Protocol</button>
+        <button type="button" class="lib-tab" data-lib-tab="sync">Online PubMed Sync</button>
+      </div>
+
+      <!-- Tab 1: File Import -->
+      <div class="lib-pane active" id="libPane_import">
+        <p class="modal-lede">
+          Update this device without internet access by importing an <strong>OrthoClinical Knowledge Pack (<code>.json</code>)</strong>, a Zotero/EndNote export (<code>.ris</code>), or a saved PubMed citation file (<code>.nbib</code> / <code>.xml</code>). All categories, SCImago quartiles, and 4-part clinical cards are generated locally.
+        </p>
+
+        <label class="file-dropzone" for="offlineFileInput" id="offlineDropzone">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <span class="dropzone-title">Choose or drop a .json, .ris, .nbib, or .xml file</span>
+          <span class="dropzone-hint">100% local browser parsing · automatic duplicate merging</span>
+          <input type="file" id="offlineFileInput" accept=".json,.ris,.nbib,.txt,.xml" hidden />
+        </label>
+
+        <div class="library-backup-strip">
+          <div>
+            <strong>Share or back up your offline database</strong>
+            <div class="modal-hint-inline">Includes custom articles, your defined topics, and personal chairside notes.</div>
+          </div>
+          <button type="button" class="btn-secondary" data-export-format="json">Download .JSON Pack</button>
+        </div>
+      </div>
+
+      <!-- Tab 2: Add Manual Clinical Case / Study Club Protocol -->
+      <div class="lib-pane" id="libPane_manual" style="display:none;">
+        <form id="manualEntryForm" novalidate>
+          <div class="setting-row">
+            <label class="setting-label" for="manualTitle">Case Protocol or Study Title</label>
+            <input type="text" id="manualTitle" class="text-input" placeholder="e.g., Palatally Impacted Canine Traction with Ballista Loop &amp; Transpalatal Arch" required />
+          </div>
+
+          <div class="form-grid-three">
+            <div class="setting-row">
+              <label class="setting-label" for="manualCategory">Primary Category</label>
+              <select id="manualCategory" class="select-control"></select>
+            </div>
+            <div class="setting-row">
+              <label class="setting-label" for="manualStage">Patient Stage</label>
+              <select id="manualStage" class="select-control">
+                <option value="Growing / Mixed Dentition">Growing / Mixed Dentition</option>
+                <option value="Adolescent" selected>Adolescent</option>
+                <option value="Adult / Non-Growing">Adult / Non-Growing</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <label class="setting-label" for="manualMechanics">Mechanics</label>
+              <select id="manualMechanics" class="select-control">
+                <option value="Fixed Appliances">Fixed Appliances</option>
+                <option value="Clear Aligners">Clear Aligners</option>
+                <option value="TADs / Skeletal Anchorage">TADs / Skeletal Anchorage</option>
+                <option value="Orthopedic / Functional">Orthopedic / Functional</option>
+                <option value="Surgical / Interdisciplinary">Surgical / Interdisciplinary</option>
+                <option value="Retention / Preventive">Retention / Preventive</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid-two">
+            <div class="setting-row">
+              <label class="setting-label" for="manualJournal">Source / Journal (or Clinic Protocol)</label>
+              <input type="text" id="manualJournal" class="text-input" placeholder="e.g., American Journal of Orthodontics and Dentofacial Orthopedics" />
+            </div>
+            <div class="setting-row">
+              <label class="setting-label" for="manualAuthors">Authors / Clinician</label>
+              <input type="text" id="manualAuthors" class="text-input" placeholder="e.g., Department Orthodontic Consensus" />
+            </div>
+          </div>
+
+          <div class="form-grid-two">
+            <div class="setting-row">
+              <label class="setting-label" for="manualIndication">Case &amp; Indication</label>
+              <textarea id="manualIndication" class="textarea-input" rows="2" placeholder="Patient diagnosis, skeletal pattern, and selection criteria…"></textarea>
+            </div>
+            <div class="setting-row">
+              <label class="setting-label" for="manualProtocol">Mechanics &amp; Force Protocol</label>
+              <textarea id="manualProtocol" class="textarea-input" rows="2" placeholder="Wire sequence, TAD site, force magnitude (g), activation interval…"></textarea>
+            </div>
+          </div>
+
+          <div class="form-grid-two">
+            <div class="setting-row">
+              <label class="setting-label" for="manualOutcome">Expected Outcome &amp; Monitoring</label>
+              <textarea id="manualOutcome" class="textarea-input" rows="2" placeholder="Expected rate of movement, anchorage check, root monitoring…"></textarea>
+            </div>
+            <div class="setting-row">
+              <label class="setting-label" for="manualPearl">Chairside Clinical Pearl</label>
+              <textarea id="manualPearl" class="textarea-input" rows="2" placeholder="Key pitfall to avoid or practical chairside tip…" required></textarea>
+            </div>
+          </div>
+
+          <div class="modal-footer-actions">
+            <button type="submit" class="btn-primary-action">Save to Offline Library</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Tab 3: Optional Online PubMed Clinical Sync -->
+      <div class="lib-pane" id="libPane_sync" style="display:none;">
+        <p class="modal-lede">
+          Whenever you have internet access, fetch the newest peer-reviewed clinical orthodontic studies directly from <strong>NCBI PubMed</strong> and store them permanently in your offline database.
+        </p>
+
+        <div class="setting-row">
+          <label class="setting-label" for="syncCategorySelect">Clinical Domain to Sync</label>
+          <select id="syncCategorySelect" class="select-control">
+            <option value="all">All Worldwide Orthodontics Literature (NCBI PubMed Global)</option>
+          </select>
+        </div>
+
+        <div class="sync-status-panel" id="modalSyncStatusBox">
+          Ready to sync recent clinical orthodontic studies and cache them for offline access.
+        </div>
+
+        <div class="modal-footer-actions">
+          <button type="button" class="btn-primary-action" id="btnRunTargetedSync">
+            Fetch &amp; Store Offline Now
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       Modal 3: Reading Comfort ('Aa')
+       ======================================================================== -->
+  <div class="modal-backdrop" id="comfortModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="comfortModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="comfortModalTitle">Reading Settings</h2>
+        <button type="button" class="modal-close-btn" id="btnCloseComfortModal" aria-label="Close reading settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">Colour Theme</span>
+        <div class="segmented-control">
+          <button type="button" class="seg-btn active" data-pref-key="theme" data-pref-val="paper">Paper</button>
+          <button type="button" class="seg-btn" data-pref-key="theme" data-pref-val="sepia">Sepia</button>
+          <button type="button" class="seg-btn" data-pref-key="theme" data-pref-val="midnight">Midnight</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">Text Size</span>
+        <div class="segmented-control">
+          <button type="button" class="seg-btn" data-pref-key="textSize" data-pref-val="compact">Compact</button>
+          <button type="button" class="seg-btn active" data-pref-key="textSize" data-pref-val="default">Default</button>
+          <button type="button" class="seg-btn" data-pref-key="textSize" data-pref-val="relaxed">Relaxed</button>
+          <button type="button" class="seg-btn" data-pref-key="textSize" data-pref-val="large">Large</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">Title Typeface</span>
+        <div class="segmented-control">
+          <button type="button" class="seg-btn active" data-pref-key="fontStyle" data-pref-val="serif">Editorial Serif</button>
+          <button type="button" class="seg-btn" data-pref-key="fontStyle" data-pref-val="sans">Clean Sans</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">Workbench Width</span>
+        <div class="segmented-control">
+          <button type="button" class="seg-btn active" data-pref-key="width" data-pref-val="focused">Focused</button>
+          <button type="button" class="seg-btn" data-pref-key="width" data-pref-val="wide">Wide</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">Clinical briefs</span>
+        <div class="segmented-control">
+          <button type="button" class="seg-btn active" data-pref-key="showClinicalCards" data-pref-val="true">Show</button>
+          <button type="button" class="seg-btn" data-pref-key="showClinicalCards" data-pref-val="false">Hide</button>
+        </div>
+      </div>
+
+      <div class="setting-row" style="margin-bottom:0;">
+        <span class="setting-label">Completed Cases</span>
+        <div class="segmented-control">
+          <button type="button" class="seg-btn active" data-pref-key="dimRead" data-pref-val="true">Dim when read</button>
+          <button type="button" class="seg-btn" data-pref-key="dimRead" data-pref-val="false">Keep full contrast</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- Offline Application Scripts (loaded synchronously so file:// works without CORS) -->
+  <script src="js/journals-sjr.js"></script>
+  <script src="js/taxonomy-engine.js"></script>
+  <script src="js/clinical-synthesizer.js"></script>
+  <script src="js/offline-store.js"></script>
+  <script src="data/clinical-library.js"></script>
+  <script src="js/clinical-sync.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

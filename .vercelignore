@@ -1,0 +1,9 @@
+node_modules/
+.git/
+.vercel/
+server.js
+*.bat
+desktop.ini
+Thumbs.db
+.DS_Store
+*.log
